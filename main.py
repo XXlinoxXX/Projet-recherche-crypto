@@ -60,10 +60,20 @@ def first_commitment(message):
             return item
     return None
 
+def choice_mode():
+    print("Alice est-elle honnête ?")
+    print("  0 : honnête")
+    print("  1 : triche sur les engagements (un C_k envoyé à Bob est modifié)")
+    while True:
+        choix = input("Ton choix [0-1] : ").strip()
+        if choix in ("0", "1"):
+            return int(choix)
+        print("Choix invalide.\n")
 
 def main():
+    mode = choice_mode()
     try:
-        sys.stdout.reconfigure(encoding="utf-8")  # accents dans la console Windows
+        sys.stdout.reconfigure(encoding="utf-8") 
     except AttributeError:
         pass
     parser = argparse.ArgumentParser(description="Preuve ZK de Sudoku")
@@ -97,7 +107,7 @@ def main():
     
     # 1
     t0 = time.perf_counter()
-    print("\n1. Alice envoie les 81 engagements de Pedersen")
+    print("\n1. Alice envoie les 81 engagements de Pedersen\n")
     t = time.perf_counter()
     commitments = alice.commit()
     # ajout ce qu'est le message et un exemple
@@ -108,10 +118,13 @@ def main():
     bob.receive_commitments(commitments)
     
     #2
-    print("2. Alice envoie les premiers messages des preuves"
+    print("\n\n2. Alice calcule et envoie les premiers messages des preuves\n"
           " (indices, intervalle 1..9, 810 paires distinctes)")
     t = time.perf_counter()
     first = alice.first_message()
+
+
+
     print(f"   -> {n_clues} preuves de Schnorr (indices publics),"
           f" 81 preuves OR (valeur dans 1..9), {n_pairs} preuves OR (cases différentes)"
           f" ({time.perf_counter() - t:.2f} s)")
@@ -119,25 +132,37 @@ def main():
     print(f"   -> exemple, preuve de Schnorr de la case {k} :")
     print(f"      A = h^w (premier message, sans la réponse) = {short(A)}")
     bob.receive_first_message(first)
-
+    
+    
     #3
-    print("3. Bob envoie un défi aléatoire")
+    print("\n\n3. Bob envoie un défi aléatoire\n")
     challenge = bob.generate_challenge()
     #ajout le défi, choisi après les engagements
     print(f"   -> e = {short(challenge)}  (choisi après avoir reçu les engagements)")
 
     #4
-    print("4. Alice calcule les réponses")
+    print("\n\n4. Alice calcule les réponses\n")
     t = time.perf_counter()
     proof = alice.respond(challenge)
     print(f"   -> réponses calculées ({(time.perf_counter() - t) * 1000:.1f} ms)")
-    k, rep = next(iter(proof["clues"].items()))
-    print(f"   -> exemple, preuve de Schnorr de la case {k} :")
-    print(f"      A (déjà envoyé à l'étape 2) = {short(rep['commitment'])}")
-    print(f"      z = w + e·r mod q (nouveau) = {short(rep['response'])}")
 
+    # Affichage de deux exemples (cases 0 et 8 de la liste des indices)
+    items = list(proof["clues"].items())
+    for n in (0, 6):
+        if n < len(items):
+            k, rep = items[n]
+            print(f"\n   -> exemple, preuve de Schnorr de la case {k} :")
+            print(f"      A (déjà envoyé à l'étape 2) = {short(rep['commitment'])}")
+            print(f"      z = w + e·r mod q (nouveau) = {short(rep['response'])}")
+
+    # Triche éventuelle, appliquée APRÈS l'affichage de la vraie preuve
+    if mode == 1:
+        k, rep = items[0]
+        rep["response"] = (rep["response"] + 1) % params.q
+        print(f"\n   (Alice triche : z modifié pour la case {k}")
+        print(f"      z = {short(rep["response"])}")
     #5
-    print("5. Bob vérifie")
+    print("\n\n5. Bob vérifie\n")
     t = time.perf_counter()
     ok, message = bob.verify(proof)
     print(f"   -> équation de chaque branche + somme des défis = e ({time.perf_counter() - t:.2f} s)")
@@ -145,6 +170,7 @@ def main():
 
     print(f"\nRésultat : {message} ({'OK' if ok else 'ÉCHEC'}) "
           f"en {time.perf_counter() - t0:.1f} s") 
+
 
 if __name__ == "__main__":
     main()
