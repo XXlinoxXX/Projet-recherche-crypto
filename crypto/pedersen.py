@@ -1,21 +1,36 @@
+"""
+Engagements de Pedersen : C = g^m * h^r mod p.
+
+- Masquant (hiding) : C ne révèle rien sur m tant que r est secret.
+- Liant (binding) : impossible d'ouvrir C sur une autre valeur sans
+  connaître log_g(h).
+"""
+
+
 def create_commitment(m, r, params):
-    value_commitment = pow(params.g, m, params.p)
-    randomness_commitment = pow(params.h, r, params.p)
-    return value_commitment * randomness_commitment % params.p
+    """Calcule C = g^m * h^r mod p."""
+    value_commitment = pow(params.g, m % params.q, params.p)
+    randomness_commitment = pow(params.h, r % params.q, params.p)
+    return (value_commitment * randomness_commitment) % params.p
+
+
+def verify_opening(commitment, m, r, params):
+    """Vérifie qu'un engagement s'ouvre bien sur (m, r)."""
+    return commitment == create_commitment(m, r, params)
+
 
 def create_all_commitments(cells, params):
+    """Calcule l'engagement de chaque cellule (l'aléa doit déjà être généré)."""
     for cell in cells:
-        cell.commitment = create_commitment(cell.value,
-                                            cell.randomness,
-                                            params)
+        if cell.randomness is None:
+            raise ValueError(f"aléa non généré pour la cellule {cell.index}")
+        cell.commitment = create_commitment(cell.value, cell.randomness, params)
     return cells
 
 
 def get_all_commitments(cells):
-    commitments = []
-    for cell in cells:
-        commitments.append(cell.commitment)
-    return commitments
+    """Liste des 81 engagements, dans l'ordre des indices."""
+    return [cell.commitment for cell in sorted(cells, key=lambda c: c.index)]
 
 
 def get_indexed_commitments(cells):
@@ -23,38 +38,7 @@ def get_indexed_commitments(cells):
 
 
 def get_commitment_by_index(indexed_commitments, index):
-    for commitment  in indexed_commitments:
-        if commitment[0] == index:
-            return commitment[1]
-
-
-
-
-"""
-from sudoku.representation import create_cells, generate_all_randomness
-from sudoku.cell import Cell
-
-# Grille fictive de 81 valeurs
-solution_aplatie = [(i % 9) + 1 for i in range(81)]
-
-# Création des 81 objets Cell
-cells = create_cells(solution_aplatie)
-
-params = PedersenParameters(1, 2, 3, 4)
-# Génération des aléas privés
-cells = generate_all_randomness(cells, params.q)
-
-# Création des engagements
-cells = create_all_commitments(cells, params)
-
-
-print("Nombre de cellules :", len(cells))
-
-for cell in cells:
-    print(
-        "Index :", cell.index,
-        "| Valeur :", cell.value,
-        "| Aléa :", cell.randomness,
-        "| Engagement :", cell.commitment
-    )
- """       
+    for cell_index, commitment in indexed_commitments:
+        if cell_index == index:
+            return commitment
+    return None

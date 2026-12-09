@@ -1,8 +1,5 @@
-
-
-
 """
-Module implémentant les preuves OR de Schnorr.
+Module implémentant les preuves OR de Schnorr (Cramer-Damgård-Schoenmakers).
 
 Une preuve OR permet au Prover de démontrer qu'il connaît le secret
 associé à au moins une relation parmi plusieurs, sans révéler laquelle.
@@ -10,189 +7,156 @@ associé à au moins une relation parmi plusieurs, sans révéler laquelle.
 Dans notre projet Sudoku, elle permet notamment de prouver qu'une
 cellule contient une valeur comprise entre 1 et 9, sans révéler
 la valeur exacte.
+
+Déroulement (interactif, en 3 temps) :
+    1. generate_or_proof  -> engagements de toutes les branches (public)
+    2. le Verifier envoie un défi global e
+    3. finalize_or_proof  -> défis et réponses de chaque branche
+    4. verify_or_proof    -> vérification par le Verifier
 """
+
+import secrets
+
+from crypto.schnorr import verify_schnorr_proof
 
 
 def compute_candidate_statements(commitment, candidates, params):
     """
-    Calcule les statements publics correspondant aux différentes
-    valeurs candidates.
-
-    Pour chaque valeur d, on calcule :
-
-        Y_d = C * g^(-d) mod p
-
-    Si la valeur secrète de la cellule est égale à d, alors :
-
-        Y_d = h^r mod p
-
-    Le Prover connaît donc l'aléa r associé à cette relation.
-
-    Args:
-        commitment : engagement de Pedersen de la cellule.
-        candidates : liste des valeurs candidates (ex : 1 à 9).
-        params : paramètres publics de Pedersen (p, q, g, h).
-
-    Returns:
-        Liste des statements publics, un par valeur candidate.
+    Calcule les statements publics Y_d = C * g^(-d) mod p pour chaque
+    valeur candidate d. Si C = g^m h^r et d = m alors Y_d = h^r.
     """
-    pass
+    C = commitment % params.p
+    return [(C * pow(params.g, -d, params.p)) % params.p for d in candidates]
 
 
 def generate_simulated_branch(statement, challenge, response, params):
     """
-    Génère une branche simulée de la preuve OR.
-
-    Le Prover ne connaît pas le secret associé à cette branche.
-    Il choisit donc un défi et une réponse, puis reconstruit
-    l'engagement Schnorr correspondant.
-
-    Pour une relation Y = h^r, la reconstruction est :
-
-        A = h^z * Y^(-e) mod p
-
-    Cette opération permet de simuler une preuve sans connaître r.
-
-    Args:
-        statement : statement public de la branche.
-        challenge : défi attribué à cette branche.
-        response : réponse choisie pour cette branche.
-        params : paramètres publics.
-
-    Returns:
-        L'engagement Schnorr simulé de la branche.
+    Génère une branche simulée : le Prover choisit e et z, puis
+    reconstruit A = h^z * Y^(-e) mod p, ce qui satisfait l'équation de
+    vérification sans connaître le secret.
     """
-    pass
+    p1 = pow(params.h, response, params.p)
+    p2 = pow(statement, -challenge, params.p)
+    return (p1 * p2) % params.p
 
 
-def generate_real_branch(randomness, nonce, params):
-    """
-    Génère l'engagement de la branche réelle.
-
-    La branche réelle correspond à la valeur effectivement contenue
-    dans la cellule. Le Prover connaît l'aléa randomness associé.
-
-    Il choisit un nonce secret w et calcule :
-
-        A = h^w mod p
-
-    Contrairement aux branches simulées, cette branche est construite
-    à partir du véritable secret connu par le Prover.
-
-    Args:
-        randomness : aléa secret r de l'engagement Pedersen.
-        nonce : nonce secret w généré pour cette preuve.
-        params : paramètres publics.
-
-    Returns:
-        L'engagement Schnorr de la branche réelle.
-    """
-    pass
+def generate_real_branch(nonce, params):
+    """Engagement de la branche réelle : A = h^w mod p (w nonce secret)."""
+    return pow(params.h, nonce, params.p)
 
 
 def generate_branch_challenges(global_challenge, simulated_challenges, q):
-    """
-    Calcule le défi de la branche réelle.
-
-    Dans une preuve OR de Schnorr, la somme de tous les défis
-    individuels doit être égale au défi global modulo q :
-
-        e_global = somme(e_i) mod q
-
-    Les défis des branches simulées sont choisis par le Prover.
-    Le défi de la branche réelle est ensuite déduit afin de
-    respecter cette égalité.
-
-    Args:
-        global_challenge : défi global envoyé par le Verifier.
-        simulated_challenges : défis des branches simulées.
-        q : ordre du sous-groupe.
-
-    Returns:
-        Défi de la branche réelle modulo q.
-    """
-    pass
+    """Défi de la branche réelle : e_réel = e_global - somme(e_simulés) mod q."""
+    return (global_challenge - sum(simulated_challenges)) % q
 
 
 def generate_branch_responses(randomness, nonce, challenge, q):
-    """
-    Calcule la réponse de la branche réelle.
-
-    Cette fonction applique la formule de Schnorr :
-
-        z = w + e * r mod q
-
-    Le Prover utilise son aléa secret r, son nonce w et le défi
-    de la branche réelle.
-
-    Args:
-        randomness : aléa secret r.
-        nonce : nonce secret w.
-        challenge : défi de la branche réelle.
-        q : ordre du sous-groupe.
-
-    Returns:
-        Réponse z de la branche réelle.
-    """
-    pass
+    """Réponse de la branche réelle : z = w + e * r mod q."""
+    return (nonce + challenge * randomness) % q
 
 
 def generate_or_proof(commitment, value, randomness, candidates, params):
     """
-    Construit une preuve OR complète.
-
-    Le Prover construit une branche pour chaque valeur candidate.
-
-    - Une branche est réelle : elle correspond à la valeur secrète.
-    - Les autres branches sont simulées.
-    - Les défis individuels sont liés par le défi global.
-    - Les réponses sont calculées pour chaque branche.
-
-    La preuve rassemble les engagements, les défis et les réponses
-    de toutes les branches.
-
-    Args:
-        commitment : engagement de Pedersen de la cellule.
-        value : valeur secrète de la cellule.
-        randomness : aléa secret associé à l'engagement.
-        candidates : valeurs candidates (ex : 1 à 9).
-        params : paramètres publics.
+    Première étape de la preuve OR.
 
     Returns:
-        Structure contenant les éléments nécessaires à la
-        vérification de la preuve OR.
+        (public_data, private_data) : public_data est envoyé au Verifier,
+        private_data reste chez le Prover jusqu'à la réception du défi.
 
-    Attention :
-        Le nonce de la branche réelle doit être frais et ne jamais
-        être réutilisé pour une autre preuve.
+    Attention : le nonce de la branche réelle est frais et ne doit jamais
+    être réutilisé.
     """
-    pass
+    if value not in candidates:
+        raise ValueError("la valeur secrète ne fait pas partie des candidats")
+
+    real_index = candidates.index(value)
+    statements = compute_candidate_statements(commitment, candidates, params)
+    n = len(candidates)
+    branch_commitments = [None] * n
+    branch_challenges = [None] * n
+    branch_responses = [None] * n
+    nonce = secrets.randbelow(params.q)
+
+    for i in range(n):
+        if i == real_index:
+            branch_commitments[i] = generate_real_branch(nonce, params)
+        else:
+            challenge = secrets.randbelow(params.q)
+            response = secrets.randbelow(params.q)
+            branch_challenges[i] = challenge
+            branch_responses[i] = response
+            branch_commitments[i] = generate_simulated_branch(
+                statements[i], challenge, response, params
+            )
+
+    public_data = {"branch_commitments": branch_commitments}
+    private_data = {
+        "real_index": real_index,
+        "nonce": nonce,
+        "branch_challenges": branch_challenges,
+        "branch_responses": branch_responses,
+        "randomness": randomness,
+    }
+    return public_data, private_data
 
 
-def verify_or_proof(commitment, candidates, proof, params):
+def finalize_or_proof(public_data, private_data, global_challenge, params):
+    """Seconde étape : calcule la branche réelle à partir du défi global."""
+    if not 0 <= global_challenge < params.q:
+        raise ValueError("Défi global invalide")
+
+    real_index = private_data["real_index"]
+    branch_challenges = list(private_data["branch_challenges"])
+    branch_responses = list(private_data["branch_responses"])
+
+    simulated_challenges = [e for e in branch_challenges if e is not None]
+    real_challenge = generate_branch_challenges(
+        global_challenge, simulated_challenges, params.q
+    )
+    real_response = generate_branch_responses(
+        private_data["randomness"], private_data["nonce"], real_challenge, params.q
+    )
+
+    branch_challenges[real_index] = real_challenge
+    branch_responses[real_index] = real_response
+
+    return {
+        "branch_commitments": list(public_data["branch_commitments"]),
+        "branch_challenges": branch_challenges,
+        "branch_responses": branch_responses,
+    }
+
+
+def verify_or_proof(commitment, candidates, proof, global_challenge, params):
     """
-    Vérifie une preuve OR.
-
-    Le Verifier :
-    1. Recalcule les statements publics des branches.
-    2. Vérifie chaque relation de Schnorr.
-    3. Vérifie que la somme des défis individuels correspond
-       au défi global modulo q.
-
-    Si toutes les vérifications réussissent, la preuve démontre
-    que le Prover connaît le secret associé à au moins une
-    des valeurs candidates.
-
-    Args:
-        commitment : engagement public de Pedersen.
-        candidates : valeurs candidates utilisées.
-        proof : structure contenant les engagements, défis,
-                réponses et défi global.
-        params : paramètres publics.
-
-    Returns:
-        True si la preuve est valide, False sinon.
+    Vérifie une preuve OR :
+    1. recalcule les statements publics des branches ;
+    2. vérifie chaque relation de Schnorr ;
+    3. vérifie que la somme des défis vaut le défi global modulo q.
     """
-    pass
+    try:
+        branch_commitments = proof["branch_commitments"]
+        branch_challenges = proof["branch_challenges"]
+        branch_responses = proof["branch_responses"]
 
+        n = len(candidates)
+        if not (len(branch_commitments) == n
+                and len(branch_challenges) == n
+                and len(branch_responses) == n):
+            return False
 
+        if not 0 <= global_challenge < params.q:
+            return False
+
+        statements = compute_candidate_statements(commitment, candidates, params)
+
+        for i in range(n):
+            if not verify_schnorr_proof(statements[i], branch_commitments[i],
+                                        branch_challenges[i], branch_responses[i],
+                                        params):
+                return False
+
+        return sum(branch_challenges) % params.q == global_challenge
+
+    except (KeyError, TypeError, ValueError):
+        return False
